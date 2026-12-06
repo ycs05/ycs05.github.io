@@ -7,13 +7,16 @@
     <title>ycs05 的个人网站</title>
 </head>
 <body>
+    <nav class="navbar">
+        <a class="btn">主页</a>
+    </nav>
     <main class="container">
         <!-- 主要内容 -->
         <header>
             <h1>欢迎来到我的网站</h1>
         </header>
 
-        <section>
+        <section class="card">
             <h2>快速导航</h2>
             <article>
                 <li><a href="#message">消息</a></li>
@@ -32,15 +35,14 @@
             </article>这是黑历史（）-->
         </section>
 
-        <!-- 侧边栏 -->
-        <aside>
-            <h4 id="mylinks">相关链接</h4>
+        <section class="card">
+            <h4 id="mylinks">链接</h4>
             <ul>
                 <li><a href="https://space.bilibili.com/3546657734002773" target="_blank">Bilibili</a></li>
-                <li><a href="#">链接2</a></li>
-                <li><a href="#">链接3</a></li>
+                <li><a href="https://github.com/ycs05">GitHub</a></li>
+                <li><a href="https://ycs05.itch.io">itch（不用进了，已经没用了，而且还有黑历史）</a></li>
             </ul>
-        </aside><!--由Giscus驱动的评论系统-->
+        </section><!--由 Giscus 驱动的评论系统-->
         <!--坏了，当时忘记用浅色了，所以我改了一下-->
         <script src="https://giscus.app/client.js"
         data-repo="ycs05/ycs05.github.io"
