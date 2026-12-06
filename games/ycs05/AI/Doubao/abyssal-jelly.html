@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>幽渊灯母 · Abyssal Drift</title>
+<style>
+  :root {
+    --cyan: #7de8ff;
+    --gold: #ffd97a;
+    --red: #ff6b7a;
+    --ink: #04121f;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--ink); }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+    color: #dff4ff;
+  }
+  #game-canvas { display: block; width: 100%; height: 100%; }
+
+  /* ---------- HUD ---------- */
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    padding: 18px 22px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none; z-index: 10;
+  }
+  .hud-card {
+    background: rgba(4, 24, 40, 0.55);
+    border: 1px solid rgba(125, 232, 255, 0.25);
+    border-radius: 14px; padding: 12px 16px;
+    backdrop-filter: blur(6px);
+    min-width: 150px;
+  }
+  .hud-label { font-size: 12px; letter-spacing: 2px; opacity: 0.7; }
+  .hud-value { font-size: 22px; font-weight: 700; margin-top: 2px; }
+  #score-val { color: var(--gold); }
+  #lives-val { color: var(--cyan); letter-spacing: 4px; }
+  #level-val { color: var(--cyan); }
+  #hint {
+    margin-top: 8px; font-size: 13px; opacity: 0.85; min-height: 18px;
+  }
+  #seed-count { color: var(--gold); }
+
+  /* ---------- 覆盖层（菜单 / 结算） ---------- */
+  .overlay {
+    position: absolute; inset: 0; z-index: 20;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(4,18,32,0.72) 0%, rgba(2,8,16,0.92) 100%);
+    text-align: center; padding: 24px;
+  }
+  .overlay.hidden { display: none; }
+  .title {
+    font-size: clamp(34px, 6vw, 56px); font-weight: 900; letter-spacing: 10px;
+    background: linear-gradient(180deg, #eaffff, var(--cyan) 60%, #3a9fc4);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    text-shadow: 0 0 30px rgba(125,232,255,0.35);
+  }
+  .subtitle { margin-top: 10px; font-size: 15px; letter-spacing: 4px; opacity: 0.75; }
+  .rules {
+    margin: 26px 0; max-width: 520px; line-height: 2; font-size: 14px; opacity: 0.9;
+  }
+  .rules kbd {
+    display: inline-block; padding: 1px 8px; margin: 0 2px;
+    border: 1px solid rgba(125,232,255,0.4); border-radius: 6px;
+    background: rgba(125,232,255,0.1); font-family: inherit; font-size: 12px;
+  }
+  .btn {
+    pointer-events: auto; cursor: pointer;
+    border: 1px solid var(--cyan); border-radius: 999px;
+    background: rgba(125,232,255,0.12); color: var(--cyan);
+    font-size: 17px; letter-spacing: 4px; padding: 14px 40px;
+    transition: all .2s ease; font-family: inherit;
+  }
+  .btn:hover { background: rgba(125,232,255,0.28); box-shadow: 0 0 24px rgba(125,232,255,0.35); }
+  #final-title { font-size: 38px; font-weight: 800; letter-spacing: 8px; }
+  #final-desc { margin: 16px 0 28px; font-size: 15px; opacity: 0.85; line-height: 1.9; }
+  .dot { color: var(--cyan); }
+</style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-card">
+      <div class="hud-label">分数 SCORE</div>
+      <div class="hud-value" id="score-val">0</div>
+      <div class="hud-label" style="margin-top:8px;">光种 SEEDS</div>
+      <div class="hud-value" id="seed-count">0 / 0</div>
+    </div>
+    <div class="hud-card" style="text-align:right;">
+      <div class="hud-label">关卡 DEPTH</div>
+      <div class="hud-value" id="level-val">1</div>
+      <div class="hud-label" style="margin-top:8px;">灯命 LIVES</div>
+      <div class="hud-value" id="lives-val">●●●</div>
+      <div id="hint"></div>
+    </div>
+  </div>
+
+  <!-- 开始菜单 -->
+  <div id="menu" class="overlay">
+    <div class="title">幽渊灯母</div>
+    <div class="subtitle">ABYSSAL · DRIFT</div>
+    <div class="rules">
+      你是一盏坠入幽深海沟的远古水母。以伞体一收一缩推动身躯，
+      收集散落的<span class="dot">金色光种</span>，避开灼红的刺水母与冰冷岩礁，
+      集齐光种后穿过<span class="dot">深渊之门</span>，向更深处漂流。<br/>
+      <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 水平漂流　
+      <kbd>Space</kbd> 上浮　
+      <kbd>Shift</kbd> / <kbd>C</kbd> 下潜
+    </div>
+    <button class="btn" id="start-btn">潜入深渊</button>
+  </div>
+
+  <!-- 结算弹窗 -->
+  <div id="overlay" class="overlay hidden">
+    <div id="final-title">漂流结束</div>
+    <div id="final-desc"></div>
+    <button class="btn" id="restart-btn">再次启程</button>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://fastly.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+    }
+  }
+  </script>
+
+  <script type="module">
+  import * as THREE from 'three';
+
+  /* ============================================================
+   * 基础状态
+   * ============================================================ */
+  const canvas = document.getElementById('game-canvas');
+  const hud = document.getElementById('hud');
+  const menu = document.getElementById('menu');
+  const overlay = document.getElementById('overlay');
+  const scoreEl = document.getElementById('score-val');
+  const seedEl = document.getElementById('seed-count');
+  const levelEl = document.getElementById('level-val');
+  const livesEl = document.getElementById('lives-val');
+  const hintEl = document.getElementById('hint');
+
+  const WORLD = { x: 60, yMin: 4, yMax: 30, zMin: -65, zMax: 18 };
+
+  const state = {
+    running: false,
+    score: 0,
+    lives: 3,
+    level: 1,
+    seedsCollected: 0,
+    seedsTotal: 0,
+    invincible: 0,
+    doorActive: false,
+    shake: 0,
+  };
+
+  const keys = {};
+  const vel = new THREE.Vector3();
+  const playerPos = new THREE.Vector3(0, 12, 12);
+
+  /* ============================================================
+   * 渲染器 / 场景 / 相机
+   * ============================================================ */
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x03101d);
+  scene.fog = new THREE.FogExp2(0x03101d, 0.028);
+
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
+  camera.position.set(0, 19, 26);
+
+  /* 灯光 */
+  scene.add(new THREE.AmbientLight(0x2a5570, 1.1));
+  const moonLight = new THREE.DirectionalLight(0x6fb8d8, 0.7);
+  moonLight.position.set(10, 30, 5);
+  scene.add(moonLight);
+
+  const playerLight = new THREE.PointLight(0x5fd8ff, 2.2, 26, 1.6);
+  scene.add(playerLight);
+
+  /* ============================================================
+   * 主角水母
+   * ============================================================ */
+  const jelly = new THREE.Group();
+  const bellMat = new THREE.MeshStandardMaterial({
+    color: 0x9feaff, emissive: 0x3fb7d9, emissiveIntensity: 0.85,
+    transparent: true, opacity: 0.72, roughness: 0.35, metalness: 0.1,
+    side: THREE.DoubleSide,
+  });
+  const bellGeo = new THREE.SphereGeometry(1.7, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  const bell = new THREE.Mesh(bellGeo, bellMat);
+  jelly.add(bell);
+
+  /* 伞内发光核心 */
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(0.55, 16, 12),
+    new THREE.MeshStandardMaterial({ color: 0xdfffff, emissive: 0x9fefff, emissiveIntensity: 1.6 })
+  );
+  core.position.y = -0.35;
+  jelly.add(core);
+
+  /* 触手 */
+  const tentacles = [];
+  const tentacleMat = new THREE.MeshStandardMaterial({
+    color: 0x8fe6ff, emissive: 0x2fa8c9, emissiveIntensity: 0.6,
+    transparent: true, opacity: 0.7, roughness: 0.5,
+  });
+  for (let i = 0; i < 7; i++) {
+    const angle = (i / 7) * Math.PI * 2;
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.02, 3.2, 6), tentacleMat);
+    t.position.set(Math.cos(angle) * 1.1, -1.6, Math.sin(angle) * 1.1);
+    t.rotation.z = Math.cos(angle) * 0.18;
+    t.rotation.x = -Math.sin(angle) * 0.18;
+    t.userData.angle = angle;
+    jelly.add(t);
+    tentacles.push(t);
+  }
+  jelly.position.copy(playerPos);
+  scene.add(jelly);
+
+  /* ============================================================
+   * 环境：海床、岩礁、光柱、浮游粒子
+   * ============================================================ */
+  const rocks = [];          // { mesh, r }
+  const seedMeshes = [];    // 光种
+  const hazardMeshes = [];  // 刺水母
+  let door = null;
+  let doorGlow = null;
+
+  const seabed = new THREE.Mesh(
+    new THREE.PlaneGeometry(220, 220),
+    new THREE.MeshStandardMaterial({ color: 0x0a2230, roughness: 0.95 })
+  );
+  seabed.rotation.x = -Math.PI / 2;
+  seabed.position.y = 0;
+  scene.add(seabed);
+
+  /* 光柱 */
+  for (let i = 0; i < 6; i++) {
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.2, 2.4, 60, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x2f7fa3, transparent: true, opacity: 0.06, side: THREE.DoubleSide })
+    );
+    beam.position.set((Math.random() - 0.5) * 90, 30, (Math.random() - 0.5) * 90);
+    scene.add(beam);
+  }
+
+  /* 浮游粒子 */
+  const P_COUNT = 800;
+  const pGeo = new THREE.BufferGeometry();
+  const pPos = new Float32Array(P_COUNT * 3);
+  for (let i = 0; i < P_COUNT; i++) {
+    pPos[i * 3] = (Math.random() - 0.5) * 130;
+    pPos[i * 3 + 1] = Math.random() * 32 + 2;
+    pPos[i * 3 + 2] = (Math.random() - 0.5) * 130;
+  }
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+  const particles = new THREE.Points(pGeo, new THREE.PointsMaterial({
+    color: 0x9fe6ff, size: 0.14, transparent: true, opacity: 0.55,
+  }));
+  scene.add(particles);
+
+  /* ---------- 关卡搭建 ---------- */
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x163445, roughness: 0.9, flatShading: true });
+
+  function clearLevel() {
+    [...rocks, ...seedMeshes, ...hazardMeshes].forEach(o => scene.remove(o.mesh || o));
+    rocks.length = 0; seedMeshes.length = 0; hazardMeshes.length = 0;
+    if (door) { scene.remove(door); scene.remove(doorGlow); door = null; doorGlow = null; }
+  }
+
+  function randomAwayFrom(minDist, center) {
+    const c = center || new THREE.Vector3(0, 12, 12);
+    let p, tries = 0;
+    do {
+      p = new THREE.Vector3(
+        (Math.random() - 0.5) * WORLD.x * 2,
+        Math.random() * (WORLD.yMax - WORLD.yMin) + WORLD.yMin,
+        WORLD.zMin + Math.random() * (WORLD.zMax - WORLD.zMin)
+      );
+      tries++;
+    } while (p.distanceTo(c) < minDist && tries < 30);
+    return p;
+  }
+
+  function buildLevel(level) {
+    clearLevel();
+
+    /* 岩礁 */
+    const rockCount = 18 + level * 4;
+    for (let i = 0; i < rockCount; i++) {
+      const size = 1.5 + Math.random() * 3;
+      const geo = Math.random() > 0.5
+        ? new THREE.DodecahedronGeometry(size, 0)
+        : new THREE.BoxGeometry(size * 1.4, size, size * 1.2);
+      const m = new THREE.Mesh(geo, rockMat);
+      const pos = randomAwayFrom(8);
+      m.position.copy(pos);
+      m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      scene.add(m);
+      rocks.push({ mesh: m, r: size * 1.25 });
+    }
+
+    /* 光种 */
+    state.seedsTotal = 10 + level * 2;
+    state.seedsCollected = 0;
+    const seedMat = new THREE.MeshStandardMaterial({
+      color: 0xffe6a0, emissive: 0xffc24d, emissiveIntensity: 1.4,
+      transparent: true, opacity: 0.95,
+    });
+    for (let i = 0; i < state.seedsTotal; i++) {
+      const s = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 12), seedMat.clone());
+      s.position.copy(randomAwayFrom(10));
+      s.userData.baseY = s.position.y;
+      s.userData.phase = Math.random() * Math.PI * 2;
+      scene.add(s);
+      seedMeshes.push(s);
+    }
+
+    /* 刺水母 */
+    const hazardMat = new THREE.MeshStandardMaterial({
+      color: 0xff7a86, emissive: 0xd92b3f, emissiveIntensity: 1.1,
+      transparent: true, opacity: 0.9, flatShading: true,
+    });
+    const spikeMat = new THREE.MeshStandardMaterial({ color: 0xff9aa5, emissive: 0xb31d30, emissiveIntensity: 0.8 });
+    const hazardCount = 4 + level * 2;
+    for (let i = 0; i < hazardCount; i++) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 0), hazardMat);
+      g.add(body);
+      for (let k = 0; k < 8; k++) {
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.7, 6), spikeMat);
+        const dir = new THREE.Vector3().randomDirection();
+        sp.position.copy(dir.clone().multiplyScalar(1.1));
+        sp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        g.add(sp);
+      }
+      g.position.copy(randomAwayFrom(16));
+      g.userData.baseY = g.position.y;
+      g.userData.phase = Math.random() * Math.PI * 2;
+      g.userData.r = 1.6;
+      scene.add(g);
+      hazardMeshes.push(g);
+    }
+
+    /* 深渊之门 */
+    door = new THREE.Mesh(
+      new THREE.TorusGeometry(3.2, 0.35, 16, 40),
+      new THREE.MeshStandardMaterial({
+        color: 0x3a6f86, emissive: 0x1d4a5c, emissiveIntensity: 0.5,
+        transparent: true, opacity: 0.85,
+      })
+    );
+    door.position.set(0, 13, -55);
+    scene.add(door);
+    doorGlow = new THREE.PointLight(0x3fa8c9, 0.4, 20);
+    doorGlow.position.copy(door.position);
+    scene.add(doorGlow);
+
+    state.doorActive = false;
+    updateHUD();
+    hintEl.textContent = '收集金色光种，点亮深渊之门';
+  }
+
+  /* ============================================================
+   * 音效（WebAudio 合成，无外部资源）
+   * ============================================================ */
+  let audioCtx = null;
+  function tone(freq, dur, type = 'sine', vol = 0.15, slide = 0) {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = type; o.frequency.value = freq;
+      if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), audioCtx.currentTime + dur);
+      g.gain.setValueAtTime(vol, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + dur);
+    } catch (e) { /* 忽略音频失败 */ }
+  }
+  const sfx = {
+    collect: () => { tone(620, 0.18, 'sine', 0.18, 320); },
+    hit: () => { tone(140, 0.3, 'sawtooth', 0.2, -80); },
+    door: () => { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'sine', 0.16), i * 110)); },
+    win: () => { [392, 523, 659, 784].forEach((f, i) => setTimeout(() => tone(f, 0.35, 'triangle', 0.16), i * 130)); },
+  };
+
+  /* ============================================================
+   * 输入
+   * ============================================================ */
+  window.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (['Space', 'ShiftLeft', 'ShiftRight', 'KeyC'].includes(e.code)) e.preventDefault();
+  });
+  window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  /* ============================================================
+   * HUD / 流程
+   * ============================================================ */
+  function updateHUD() {
+    scoreEl.textContent = state.score;
+    seedEl.textContent = `${state.seedsCollected} / ${state.seedsTotal}`;
+    levelEl.textContent = state.level;
+    livesEl.textContent = '●'.repeat(state.lives) + '○'.repeat(3 - state.lives);
+  }
+
+  function startGame() {
+    state.running = true;
+    state.score = 0; state.lives = 3; state.level = 1;
+    state.invincible = 0; state.shake = 0;
+    playerPos.set(0, 12, 12);
+    vel.set(0, 0, 0);
+    menu.classList.add('hidden');
+    overlay.classList.add('hidden');
+    hud.classList.remove('hidden');
+    buildLevel(1);
+  }
+
+  function gameOver(reason) {
+    state.running = false;
+    document.getElementById('final-title').textContent = '灯光熄灭';
+    document.getElementById('final-desc').innerHTML =
+      `${reason}<br/>最终分数：<span style="color:var(--gold)">${state.score}</span>　抵达关卡：<span style="color:var(--cyan)">${state.level}</span>`;
+    overlay.classList.remove('hidden');
+  }
+
+  function nextLevel() {
+    state.level += 1;
+    playerPos.set(0, 12, 12);
+    vel.set(0, 0, 0);
+    buildLevel(state.level);
+    hintEl.textContent = `第 ${state.level} 层海沟——暗流更急，刺水母更多`;
+  }
+
+  document.getElementById('start-btn').addEventListener('click', startGame);
+  document.getElementById('restart-btn').addEventListener('click', startGame);
+
+  /* ============================================================
+   * 主循环
+   * ============================================================ */
+  const clock = new THREE.Clock();
+  const tmpVec = new THREE.Vector3();
+  let pulse = 0;       // 伞体收缩相位
+  let time = 0;
+
+  function updatePlayer(dt) {
+    const accel = 20;
+    const damp = 2.4;
+
+    /* 相机水平朝向（固定斜后方） */
+    const forward = new THREE.Vector3(0, 0, -1);
+    const right = new THREE.Vector3(1, 0, 0);
+
+    let ax = 0, ay = 0, az = 0;
+    if (keys['KeyW'] || keys['ArrowUp']) az -= 1;
+    if (keys['KeyS'] || keys['ArrowDown']) az += 1;
+    if (keys['KeyA'] || keys['ArrowLeft']) ax -= 1;
+    if (keys['KeyD'] || keys['ArrowRight']) ax += 1;
+    if (keys['Space']) ay += 1;
+    if (keys['ShiftLeft'] || keys['ShiftRight'] || keys['KeyC']) ay -= 1;
+
+    const moving = (ax || ay || az);
+    if (moving) {
+      vel.addScaledVector(forward, az * accel * dt);
+      vel.addScaledVector(right, ax * accel * dt);
+      vel.y += ay * accel * dt;
+      pulse += dt * 3.2;           // 推进节奏
+    } else {
+      pulse += dt * 1.1;
+    }
+
+    /* 水下阻力 */
+    vel.multiplyScalar(Math.exp(-damp * dt));
+    if (vel.length() > 11) vel.setLength(11);
+
+    playerPos.addScaledVector(vel, dt);
+
+    /* 世界边界 */
+    playerPos.x = THREE.MathUtils.clamp(playerPos.x, -WORLD.x, WORLD.x);
+    playerPos.y = THREE.MathUtils.clamp(playerPos.y, WORLD.yMin, WORLD.yMax);
+    playerPos.z = THREE.MathUtils.clamp(playerPos.z, WORLD.zMin, WORLD.zMax);
+
+    /* 岩礁碰撞：球形推回 */
+    for (const r of rocks) {
+      tmpVec.copy(playerPos).sub(r.mesh.position);
+      const d = tmpVec.length();
+      const minD = r.r + 1.2;
+      if (d < minD) {
+        if (d < 0.001) tmpVec.set(0, 1, 0);
+        tmpVec.normalize();
+        playerPos.copy(r.mesh.position).addScaledVector(tmpVec, minD);
+        vel.multiplyScalar(0.4);
+      }
+    }
+
+    jelly.position.copy(playerPos);
+    playerLight.position.copy(playerPos).add(new THREE.Vector3(0, 0.5, 0));
+
+    /* 伞体收缩动画：压扁再撑开 */
+    const s = Math.sin(pulse);
+    const squeeze = moving ? 0.16 : 0.06;
+    bell.scale.set(1 + s * squeeze, 1 - s * squeeze * 1.4, 1 + s * squeeze);
+    core.scale.setScalar(1 + s * 0.12);
+
+    /* 触手摆动 */
+    tentacles.forEach((t, i) => {
+      const a = t.userData.angle;
+      t.rotation.x = -Math.sin(a) * 0.18 + Math.sin(time * 2 + i) * 0.08;
+      t.rotation.z = Math.cos(a) * 0.18 + Math.cos(time * 2 + i) * 0.08;
+      t.position.y = -1.6 + Math.sin(time * 2 + i * 0.8) * 0.15;
+    });
+
+    /* 无敌闪烁 */
+    if (state.invincible > 0) {
+      state.invincible -= dt;
+      jelly.visible = Math.floor(state.invincible * 10) % 2 === 0;
+    } else {
+      jelly.visible = true;
+    }
+  }
+
+  function updateLevel(dt) {
+    /* 光种 */
+    for (let i = seedMeshes.length - 1; i >= 0; i--) {
+      const s = seedMeshes[i];
+      s.rotation.y += dt * 1.5;
+      s.position.y = s.userData.baseY + Math.sin(time * 1.6 + s.userData.phase) * 0.5;
+      if (s.position.distanceTo(playerPos) < 1.8) {
+        scene.remove(s);
+        seedMeshes.splice(i, 1);
+        state.seedsCollected += 1;
+        state.score += 10;
+        sfx.collect();
+        updateHUD();
+        if (state.seedsCollected >= state.seedsTotal) {
+          state.doorActive = true;
+          door.material.emissive.setHex(0x35e0ff);
+          door.material.emissiveIntensity = 1.6;
+          doorGlow.intensity = 2.4;
+          hintEl.textContent = '深渊之门已点亮——穿过光环！';
+          sfx.door();
+        } else {
+          hintEl.textContent = `还差 ${state.seedsTotal - state.seedsCollected} 枚光种`;
+        }
+      }
+    }
+
+    /* 刺水母 */
+    for (const h of hazardMeshes) {
+      h.position.y = h.userData.baseY + Math.sin(time * 1.2 + h.userData.phase) * 1.2;
+      h.rotation.y += dt * 0.8;
+      if (state.invincible <= 0 && h.position.distanceTo(playerPos) < h.userData.r + 1.1) {
+        state.lives -= 1;
+        state.invincible = 2;
+        state.shake = 0.5;
+        sfx.hit();
+        vel.multiplyScalar(-0.5);
+        updateHUD();
+        if (state.lives <= 0) { gameOver('被刺水母灼伤，灯命耗尽。'); return; }
+        hintEl.textContent = '被灼伤了！小心红色刺水母';
+      }
+    }
+
+    /* 深渊之门 */
+    if (door) {
+      door.rotation.z += dt * (state.doorActive ? 0.8 : 0.15);
+      const d = door.position.distanceTo(playerPos);
+      if (state.doorActive && d < 3.4) {
+        state.score += 50;
+        sfx.win();
+        nextLevel();
+      } else if (!state.doorActive && d < 5) {
+        hintEl.textContent = `门尚未唤醒——还差 ${state.seedsTotal - state.seedsCollected} 枚光种`;
+      }
+    }
+  }
+
+  function updateCamera(dt) {
+    /* 平滑跟随斜后方 */
+    const target = new THREE.Vector3(playerPos.x, playerPos.y + 6, playerPos.z + 11);
+    camera.position.lerp(target, 1 - Math.exp(-4 * dt));
+    camera.lookAt(playerPos.x, playerPos.y, playerPos.z - 2);
+
+    /* 受击抖动 */
+    if (state.shake > 0) {
+      state.shake -= dt;
+      camera.position.x += (Math.random() - 0.5) * state.shake * 0.6;
+      camera.position.y += (Math.random() - 0.5) * state.shake * 0.6;
+    }
+  }
+
+  function updateParticles(dt) {
+    const arr = pGeo.attributes.position.array;
+    for (let i = 0; i < P_COUNT; i++) {
+      arr[i * 3 + 1] -= dt * 0.25;
+      arr[i * 3] += Math.sin(time + i) * dt * 0.05;
+      if (arr[i * 3 + 1] < 1) arr[i * 3 + 1] = 32;
+    }
+    pGeo.attributes.position.needsUpdate = true;
+    particles.rotation.y += dt * 0.01;
+  }
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    time += dt;
+
+    if (state.running) {
+      updatePlayer(dt);
+      updateLevel(dt);
+      updateCamera(dt);
+    } else {
+      /* 菜单背景缓慢漂浮 */
+      jelly.position.y = 12 + Math.sin(time) * 0.6;
+      bell.scale.setScalar(1 + Math.sin(time * 1.4) * 0.05);
+      camera.position.lerp(new THREE.Vector3(0, 19, 26), 0.02);
+      camera.lookAt(0, 12, 0);
+    }
+    updateParticles(dt);
+    renderer.render(scene, camera);
+  }
+
+  buildLevel(1);   /* 菜单背景先摆一关 */
+  animate();
+  </script>
+</body>
+</html>
