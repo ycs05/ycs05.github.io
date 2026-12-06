@@ -360,6 +360,13 @@ a:hover {
   font-size: 0.875rem;
 }
 
+.sidebar {
+  width: 20%;
+  background-color: #f4f4f4;
+  padding: 20px;
+	backdrop-filter: blur(16px) saturate(180%);
+}
+
 @media (max-width: 640px) {
   body {
     padding: 0 16px 40px;
